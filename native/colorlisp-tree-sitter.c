@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,12 +15,133 @@
 #endif
 
 typedef struct {
+  const TSLanguage *language;
+  char *source;
+  uint32_t length;
+  TSQuery *query;
+  size_t users;
+} ColorLispQueryEntry;
+
+typedef struct {
   TSParser *parser;
   TSTree *tree;
   TSQuery *query;
+  ColorLispQueryEntry *query_entry;
   TSQueryCursor *cursor;
   TSQueryMatch match;
 } ColorLispSession;
+
+enum {
+  COLORLISP_QUERY_CACHE_SIZE = 32,
+  COLORLISP_QUERY_CACHE_MAX_LENGTH = 16 * 1024
+};
+
+static ColorLispQueryEntry query_cache[COLORLISP_QUERY_CACHE_SIZE];
+static size_t query_cache_next;
+static atomic_flag query_cache_lock = ATOMIC_FLAG_INIT;
+
+static void colorlisp_query_cache_lock(void) {
+  while (atomic_flag_test_and_set_explicit(&query_cache_lock, memory_order_acquire)) {}
+}
+
+static void colorlisp_query_cache_unlock(void) {
+  atomic_flag_clear_explicit(&query_cache_lock, memory_order_release);
+}
+
+/* The caller holds the lock. A slot can only be replaced if no session uses it. */
+static ColorLispQueryEntry *colorlisp_query_find(
+    const TSLanguage *language, const char *source, uint32_t length) {
+  for (size_t i = 0; i < COLORLISP_QUERY_CACHE_SIZE; ++i) {
+    ColorLispQueryEntry *entry = &query_cache[i];
+    if (entry->language == language && entry->length == length &&
+        (length == 0 || memcmp(entry->source, source, length) == 0)) {
+      ++entry->users;
+      return entry;
+    }
+  }
+  return NULL;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+/* The exact-handle probe can unload the library after a session ends. */
+__attribute__((destructor))
+static void colorlisp_query_cache_clear(void) {
+  colorlisp_query_cache_lock();
+  for (size_t i = 0; i < COLORLISP_QUERY_CACHE_SIZE; ++i) {
+    ColorLispQueryEntry *entry = &query_cache[i];
+    if (entry->query != NULL && entry->users == 0) {
+      ts_query_delete(entry->query);
+      free(entry->source);
+      *entry = (ColorLispQueryEntry){0};
+    }
+  }
+  colorlisp_query_cache_unlock();
+}
+#endif
+
+static TSQuery *colorlisp_query_acquire(
+    const TSLanguage *language, const char *source, uint32_t length,
+    uint32_t *error_offset, uint32_t *error_type, ColorLispQueryEntry **owner) {
+  const bool cacheable = length <= COLORLISP_QUERY_CACHE_MAX_LENGTH;
+  ColorLispQueryEntry *entry = NULL;
+  if (cacheable) {
+    colorlisp_query_cache_lock();
+    entry = colorlisp_query_find(language, source, length);
+    colorlisp_query_cache_unlock();
+    if (entry != NULL) {
+      *owner = entry;
+      return entry->query;
+    }
+  }
+
+  /* Compile outside the lock so a cold query does not block cache hits. */
+  TSQueryError query_error = TSQueryErrorNone;
+  TSQuery *query = ts_query_new(language, source, length, error_offset, &query_error);
+  *error_type = query_error;
+  if (query == NULL || !cacheable) return query;
+
+  char *copy = malloc(length == 0 ? 1 : length);
+  if (copy == NULL) return query;
+  if (length != 0) memcpy(copy, source, length);
+
+  /* Check again in case another session cached the same query during compilation. */
+  ColorLispQueryEntry replaced = {0};
+  colorlisp_query_cache_lock();
+  entry = colorlisp_query_find(language, source, length);
+  if (entry == NULL) {
+    for (size_t i = 0; i < COLORLISP_QUERY_CACHE_SIZE; ++i) {
+      size_t index = (query_cache_next + i) % COLORLISP_QUERY_CACHE_SIZE;
+      if (query_cache[index].users == 0) {
+        entry = &query_cache[index];
+        replaced = *entry;
+        *entry = (ColorLispQueryEntry){language, copy, length, query, 1};
+        query_cache_next = (index + 1) % COLORLISP_QUERY_CACHE_SIZE;
+        copy = NULL;
+        break;
+      }
+    }
+  }
+  colorlisp_query_cache_unlock();
+
+  if (replaced.query != NULL) ts_query_delete(replaced.query);
+  free(replaced.source);
+  if (copy != NULL) {
+    free(copy);
+    if (entry != NULL) ts_query_delete(query);
+  }
+  *owner = entry;
+  return entry == NULL ? query : entry->query;
+}
+
+static void colorlisp_query_release(ColorLispSession *session) {
+  if (session->query_entry != NULL) {
+    colorlisp_query_cache_lock();
+    --session->query_entry->users;
+    colorlisp_query_cache_unlock();
+  } else if (session->query != NULL) {
+    ts_query_delete(session->query);
+  }
+}
 
 const TSLanguage *tree_sitter_rust(void);
 const TSLanguage *tree_sitter_commonlisp(void);
@@ -119,9 +241,9 @@ COLORLISP_PUBLIC ColorLispSession *colorlisp_session_new(
     goto failure;
   }
 
-  session->query = ts_query_new(
-      language, query_source, query_length, error_offset,
-      (TSQueryError *)error_type);
+  session->query = colorlisp_query_acquire(
+      language, query_source, query_length, error_offset, error_type,
+      &session->query_entry);
   if (session->query == NULL) goto failure;
 
   session->cursor = ts_query_cursor_new();
@@ -136,7 +258,7 @@ COLORLISP_PUBLIC ColorLispSession *colorlisp_session_new(
 
 failure:
   if (session->cursor != NULL) ts_query_cursor_delete(session->cursor);
-  if (session->query != NULL) ts_query_delete(session->query);
+  colorlisp_query_release(session);
   if (session->tree != NULL) ts_tree_delete(session->tree);
   if (session->parser != NULL) ts_parser_delete(session->parser);
   free(session);
@@ -146,7 +268,7 @@ failure:
 COLORLISP_PUBLIC void colorlisp_session_delete(ColorLispSession *session) {
   if (session == NULL) return;
   ts_query_cursor_delete(session->cursor);
-  ts_query_delete(session->query);
+  colorlisp_query_release(session);
   ts_tree_delete(session->tree);
   ts_parser_delete(session->parser);
   free(session);

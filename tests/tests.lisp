@@ -311,6 +311,48 @@ letter = 'x'
     (check (member :number categories)
            "numeric constants normalize to the number category")))
 
+(defun test-query-cache ()
+  "Test that sessions share compiled queries and keep independent captures."
+  (let ((source (babel:string-to-octets "fn main() { 42 }"))
+        (short  (babel:string-to-octets "fn f() { 1 }"))
+        (query  (babel:string-to-octets "(integer_literal) @first"))
+        (other  (babel:string-to-octets "(integer_literal) @other")))
+    (flet ((capture (session)
+             (cffi:with-foreign-objects ((pattern :uint32) (count :uint32))
+               (when (colorlisp::colorlisp--session-next-match session pattern count)
+                 (first (colorlisp::colorlisp--current-match-captures
+                         session (cffi:mem-ref pattern :uint32)
+                         (cffi:mem-ref count :uint32)))))))
+      (colorlisp::with-colorlisp-session (outer "rust" source query)
+        (let ((same (copy-seq query)))
+          (colorlisp::with-colorlisp-session (inner "rust" short same)
+            (cffi:with-foreign-object (length :uint32)
+              (check (cffi:pointer-eq
+                      (colorlisp::colorlisp--session-capture-name outer 0 length)
+                      (colorlisp::colorlisp--session-capture-name inner 0 length))
+                     "sessions reuse a compiled query for equal query bytes"))
+            (let ((result (capture inner)))
+              (check (and result
+                          (= 9 (colorlisp::raw-capture-start-byte result))
+                          (= 10 (colorlisp::raw-capture-end-byte result)))
+                     "the inner session has its own source offsets"))))
+        (colorlisp::with-colorlisp-session (changed "rust" source other)
+          (check (string= "other" (colorlisp::colorlisp--capture-name changed 0))
+                 "equal-length query bytes can name different captures"))
+        (let ((result (capture outer)))
+          (check (and result
+                      (= 12 (colorlisp::raw-capture-start-byte result))
+                      (= 14 (colorlisp::raw-capture-end-byte result))
+                      (string= "first" (colorlisp::raw-capture-capture-name result)))
+                 "the first session still works after the other sessions end"))))
+    (check (handler-case
+               (colorlisp::with-colorlisp-session (wrong "json" short query)
+                 (cffi:null-pointer-p wrong))
+             (colorlisp:query-error (condition)
+               (and (eq :node-type (colorlisp:query-error-type condition))
+                    (= 1 (colorlisp:query-error-offset condition)))))
+           "the Rust query still fails to compile for JSON")))
+
 (defun run-tests ()
   "Run the complete ColorLisp test suite and return true on success."
   (setf *failures* nil)
@@ -323,6 +365,7 @@ letter = 'x'
   (test-new-language-semantics)
   (test-semantic-output)
   (test-capture-normalization)
+  (test-query-cache)
   (if *failures*
       (progn
         (format *error-output* "~&ColorLisp failures:~%")
