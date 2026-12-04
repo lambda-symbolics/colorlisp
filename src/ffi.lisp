@@ -1,7 +1,8 @@
 (in-package #:colorlisp)
 
 (defun native-ensure-loaded ()
-  "Build when needed and load the native Tree-sitter library."
+  "Load the native Tree-sitter library and return the CFFI library handle.
+Build the library if needed. Reuse the cached handle if one is available."
   (unless *native-library*
     (setf *native-library* (cffi:load-foreign-library (native-library-path))))
   *native-library*)

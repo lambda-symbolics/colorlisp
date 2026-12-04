@@ -18,6 +18,7 @@ semantic spans or segments.")
    #:native-validate-windows-image
    #:native-probe
    #:native-build-error
+   #:native-ensure-loaded
    #:native-library-path
    #:query-error
    #:query-error-language
