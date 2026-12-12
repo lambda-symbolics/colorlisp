@@ -172,41 +172,47 @@ When ERRORP is false, return NIL for an unsupported designator."
   (let ((type (pathname-type pathname)))
     (and type (string-downcase (string type)))))
 
-(defun language--first-line (source)
-  "Return the first line of SOURCE."
-  (subseq source 0 (or (position #\Newline source) (length source))))
+(defun language--env-command (arguments)
+  "Find the command after env options and variable assignments in ARGUMENTS."
+  (loop while arguments
+        for word = (pop arguments)
+        do (cond
+             ((member word '("-u" "--unset" "-C" "--chdir" "-a" "--argv0")
+                      :test #'string=)
+              (pop arguments))
+             ((or (char= (char word 0) #\-) (position #\= word))
+              nil)
+             (t
+              (return word)))))
+
+(defun language--interpreter-name (command)
+  "Extract COMMAND's basename, ignoring a numeric version such as Python's 3.12."
+  (when command
+    (let* ((start (1+ (or (position #\/ command :from-end t) -1)))
+           (name  (string-downcase command :start start)))
+      (cl-ppcre:regex-replace "-?[0-9]+([.][0-9]+)*$" (subseq name start) ""))))
 
 (defun language--from-shebang (source)
   "Detect a supported script language from SOURCE's shebang."
-  (when (and source
-             (>= (length source) 2)
-             (string= "#!" source :end2 2))
-    (let ((line (string-downcase (language--first-line source))))
-      (cond
-        ((or (search "bash" line) (search "/sh" line)
-             (search " zsh" line) (search " ksh" line))
-         (language-find :shell))
-        ((search "python" line)
-         (language-find :python))
-        ((search "ruby" line)
-         (language-find :ruby))
-        ((search "lua" line)
-         (language-find :lua))
-        ((or (search "sbcl" line) (search "ccl" line)
-             (search "ecl" line))
-         (language-find :common-lisp))
-        ((or (search "scheme" line) (search "guile" line)
-             (search "racket" line))
-         (language-find :scheme))
-        ((or (search "babashka" line) (search "/bb" line)
-             (search " bb" line) (search "clojure" line))
-         (language-find :clojure))
-        ((or (search "runghc" line) (search "runhaskell" line))
-         (language-find :haskell))
-        ((search "ocaml" line)
-         (language-find :ocaml))
-        (t
-         nil)))))
+  (when (and source (uiop:string-prefix-p "#!" source))
+    (let* ((line    (subseq source 2 (position #\Newline source)))
+           (words   (remove "" (uiop:split-string line :separator '(#\Space #\Tab #\Return))
+                            :test #'string=))
+           (program (language--interpreter-name (first words)))
+           (name    (if (equal program "env")
+                        (language--interpreter-name (language--env-command (rest words)))
+                        program)))
+      (loop for (language . names) in '((:shell "bash" "sh" "zsh" "ksh")
+                                         (:python "python")
+                                         (:ruby "ruby")
+                                         (:lua "lua" "luajit")
+                                         (:common-lisp "sbcl" "ccl" "ecl")
+                                         (:scheme "scheme" "guile" "racket")
+                                         (:clojure "babashka" "bb" "clojure")
+                                         (:haskell "runghc" "runhaskell")
+                                         (:ocaml "ocaml" "ocamlrun"))
+            when (member name names :test #'equal)
+              return (language-find language)))))
 
 (defun language-detect (pathname &key source)
   "Detect a supported language from PATHNAME and optional SOURCE.
