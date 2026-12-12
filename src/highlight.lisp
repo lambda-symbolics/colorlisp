@@ -245,8 +245,7 @@
 (defun colorlisp--layer-captures (grammar query &key source source-octets byte-map)
   "Return accepted raw captures for one GRAMMAR and QUERY layer."
   (let* ((query-source (colorlisp--query-source query))
-         (query-octets (babel:string-to-octets query-source :encoding :utf-8))
-         (result       nil))
+         (query-octets (babel:string-to-octets query-source :encoding :utf-8)))
     (with-colorlisp-session (session grammar source-octets query-octets)
       (cffi:with-foreign-objects ((pattern :uint32)
                                   (capture-count :uint32))
@@ -259,8 +258,7 @@
               when (colorlisp--match-satisfied-p session pattern-value captures
                                                  :source   source
                                                  :byte-map byte-map)
-                do (setf result (nconc result captures)))))
-    result))
+              nconc captures)))))
 
 (defun colorlisp--capture-category (capture-name)
   "Map a Tree-sitter CAPTURE-NAME to a stable semantic category."

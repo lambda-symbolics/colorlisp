@@ -247,6 +247,19 @@ letter = 'x'
     (check (member :number categories)
            "numeric constants normalize to the number category")))
 
+(defun test-capture-sequence ()
+  "Check coverage and order across many distinct native matches."
+  (let* ((count  1024)
+         (source (format nil "[~{~A~^,~}]" (make-list count :initial-element 1)))
+         (spans  (colorlisp:highlight-spans source :language :json)))
+    (check (and (= count (length spans))
+                (loop for span in spans
+                      for offset from 1 by 2
+                      always (and (eq :number (colorlisp:span-category span))
+                                  (= offset (colorlisp:span-start span))
+                                  (= (1+ offset) (colorlisp:span-end span)))))
+           "each array element has one number span at its original offset")))
+
 (defun run-tests ()
   "Run the complete ColorLisp test suite and return true on success."
   (setf *failures* nil)
@@ -257,6 +270,7 @@ letter = 'x'
   (test-new-language-semantics)
   (test-semantic-output)
   (test-capture-normalization)
+  (test-capture-sequence)
   (if *failures*
       (progn
         (format *error-output* "~&ColorLisp failures:~%")
