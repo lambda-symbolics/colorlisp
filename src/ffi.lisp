@@ -1,5 +1,12 @@
 (in-package #:colorlisp)
 
+(defun native-ensure-loaded ()
+  "Load the native Tree-sitter library and return the CFFI library handle.
+Build the library if needed. Reuse the cached handle if one is available."
+  (unless *native-library*
+    (setf *native-library* (cffi:load-foreign-library (native-library-path))))
+  *native-library*)
+
 (cffi:defcfun ("colorlisp_session_new" colorlisp--session-new) :pointer
   (language-name :string)
   (source :pointer)

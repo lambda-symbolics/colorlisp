@@ -12,7 +12,13 @@ semantic spans and/or segments.")
    #:language-find
    #:language-name
    #:language-names
+   #:native-build
+   #:native-source-pathnames
+   #:native-include-pathnames
+   #:native-validate-windows-image
+   #:native-probe
    #:native-build-error
+   #:native-ensure-loaded
    #:native-library-path
    #:query-error
    #:query-error-language
