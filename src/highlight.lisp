@@ -166,11 +166,11 @@
          (subseq name 1)
          name))))
 
-(defun colorlisp--predicate-match-p (values pattern any-p)
-  "Test VALUES against PATTERN, using existential semantics when ANY-P."
+(defun colorlisp--predicate-match-p (values scanner any-p)
+  "Test VALUES against SCANNER, using existential semantics when ANY-P."
   (funcall (if any-p #'some #'every)
            (lambda (value)
-             (not (null (cl-ppcre:scan pattern value))))
+             (not (null (cl-ppcre:scan scanner value))))
            values))
 
 (defun colorlisp--predicate-equal-p (left right any-p)
@@ -181,7 +181,7 @@
                              collect (string= left-value right-value)))))
     (funcall (if any-p #'some #'every) #'identity comparisons)))
 
-(defun colorlisp--predicate-satisfied-p (predicate captures &key source byte-map)
+(defun colorlisp--predicate-satisfied-p (predicate captures &key source byte-map scanners)
   "Return true when PREDICATE accepts the current match."
   (let* ((name      (colorlisp--predicate-name (first predicate)))
          (arguments (rest predicate))
@@ -193,10 +193,12 @@
     (cond
       ((member name '("match?" "any-match?") :test #'string=)
        (and (= (length values) 2)
-            (colorlisp--predicate-match-p
-             (first values)
-             (first (second values))
-             (string= name "any-match?"))))
+            (let* ((pattern (first (second values)))
+                   (scanner (or (gethash pattern scanners)
+                                (setf (gethash pattern scanners)
+                                      (cl-ppcre:create-scanner pattern)))))
+              (colorlisp--predicate-match-p (first values) scanner
+                                            (string= name "any-match?")))))
       ((member name '("eq?" "any-eq?") :test #'string=)
        (and (= (length values) 2)
             (colorlisp--predicate-equal-p
@@ -233,19 +235,21 @@
        (error 'highlight-error
               :detail (format nil "Unsupported query predicate ~A." name))))))
 
-(defun colorlisp--match-satisfied-p (session pattern captures &key source byte-map)
+(defun colorlisp--match-satisfied-p (session pattern captures &key source byte-map scanners)
   "Return true when every predicate for PATTERN accepts CAPTURES."
   (every (lambda (predicate)
            (colorlisp--predicate-satisfied-p predicate captures
                                              :source   source
-                                             :byte-map byte-map))
+                                             :byte-map byte-map
+                                             :scanners scanners))
          (colorlisp--split-predicates
           (colorlisp--predicate-steps session pattern))))
 
 (defun colorlisp--layer-captures (grammar query &key source source-octets byte-map)
   "Return accepted raw captures for one GRAMMAR and QUERY layer."
   (let* ((query-source (colorlisp--query-source query))
-         (query-octets (babel:string-to-octets query-source :encoding :utf-8)))
+         (query-octets (babel:string-to-octets query-source :encoding :utf-8))
+         (scanners     (make-hash-table :test #'equal)))
     (with-colorlisp-session (session grammar source-octets query-octets)
       (cffi:with-foreign-objects ((pattern :uint32)
                                   (capture-count :uint32))
@@ -257,7 +261,8 @@
                               (cffi:mem-ref capture-count :uint32))
               when (colorlisp--match-satisfied-p session pattern-value captures
                                                  :source   source
-                                                 :byte-map byte-map)
+                                                 :byte-map byte-map
+                                                 :scanners scanners)
               nconc captures)))))
 
 (defun colorlisp--capture-category (capture-name)

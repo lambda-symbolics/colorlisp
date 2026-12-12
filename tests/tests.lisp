@@ -260,6 +260,14 @@ letter = 'x'
                                   (= (1+ offset) (colorlisp:span-end span)))))
            "each array element has one number span at its original offset")))
 
+(defun test-repeated-predicates ()
+  "Exercise successful and failed regex predicates across repeated Python calls."
+  (let* ((source (format nil "print(foo())~%print(foo())"))
+         (spans  (colorlisp:highlight-spans source :language :python)))
+    (check (equal (mapcar #'colorlisp:span-capture spans)
+                  '("function.builtin" "function" "function.builtin" "function"))
+           "only print matches the builtin function predicate")))
+
 (defun run-tests ()
   "Run the complete ColorLisp test suite and return true on success."
   (setf *failures* nil)
@@ -271,6 +279,7 @@ letter = 'x'
   (test-semantic-output)
   (test-capture-normalization)
   (test-capture-sequence)
+  (test-repeated-predicates)
   (if *failures*
       (progn
         (format *error-output* "~&ColorLisp failures:~%")
