@@ -79,7 +79,7 @@ configures it. =--fix= skips the tests and repairs what cheque can repair.
 cheque and its tools are development dependencies: =checks/qlfile= lists them,
 and the check installs them on first use into =~/.cache/cheque/tools/=.
 
-ColorLisp is licensed under the ISC license. Vendored components keep their
+ColorLisp is licensed under the COLL-Attribution license. Vendored components keep their
 own licenses in =vendor/licenses/=. Exact revisions are recorded in
 =vendor/README.org=.
 
