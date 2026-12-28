@@ -206,7 +206,7 @@ When ERRORP is false, return NIL for an unsupported designator."
                                         (:python "python")
                                         (:ruby "ruby")
                                         (:lua "lua" "luajit")
-                                        (:common-lisp "sbcl" "ccl" "ecl")
+                                        (:common-lisp "sbcl" "ccl" "ecl" "miser")
                                         (:scheme "scheme" "guile" "racket")
                                         (:clojure "babashka" "bb" "clojure")
                                         (:haskell "runghc" "runhaskell")

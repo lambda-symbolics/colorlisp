@@ -79,6 +79,7 @@ echo yes
                   ("#!/usr/bin/env sh" :shell)
                   ("#!/usr/bin/env -S -u bash MODE=x python3.12 -u" :python)
                   ("#!/opt/bash/bin/ruby3.2" :ruby)
+                  ("#!/usr/bin/env miser" :common-lisp)
                   ("#!/usr/bin/env runghc" :haskell)
                   ("#!/usr/bin/env ocaml" :ocaml)))
     (check (eq (second case)
