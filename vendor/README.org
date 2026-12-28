@@ -6,7 +6,7 @@ scanners, required parser headers, highlight queries, and licenses are used.
 
 Tree-sitter runtime:
 
-- tree-sitter/tree-sitter :: =64402de2857cc197ecc4ca3bc144ea91fda7e72e= (v0.26.11)
+- tree-sitter/tree-sitter :: =a1e07467b9bcfffe154936c496450ef0f7c0e80a= (v0.27.3)
 
 Grammars:
 
