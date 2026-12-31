@@ -1,7 +1,7 @@
 (in-package #:colorlisp)
 
 (defparameter *native-cache-version*
-  "0.2.0-ts-0.27.3-query-cache"
+  "0.2.0-ts-0.27.3-scanner-arrays"
   "Version key for native sources and vendored grammars.")
 
 (defvar *native-library* nil
