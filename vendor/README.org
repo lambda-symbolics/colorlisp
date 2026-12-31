@@ -8,6 +8,11 @@ Tree-sitter runtime:
 
 - tree-sitter/tree-sitter :: =a1e07467b9bcfffe154936c496450ef0f7c0e80a= (v0.27.3)
 
+Older grammars use =common/array.h= for the array helpers from the vendored
+runtime. These helpers take the array fields separately because casts from
+=Array(T) *= to =Array(void) *= violate the C aliasing rules. Include the
+local =alloc.h= first to use the allocator of the grammar.
+
 Grammars:
 
 - tree-sitter/tree-sitter-rust :: =77a3747266f4d621d0757825e6b11edcbf991ca5=
